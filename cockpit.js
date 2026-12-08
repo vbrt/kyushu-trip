@@ -319,11 +319,18 @@ function slotBox(slot, label, slotOwner, doc){
   </div>`;
 }
 function copyBtn(v){ return `<button class="copy" type="button" data-copy="${esc(v)}">Copy</button>`; }
+let bkMode = "all";
 function renderBuchungen(){
   const v = $("#v-buchungen");
+  const isTicket = x => x.kind === "ticket";
+  const FL = bkMode === "all" || bkMode === "transport" ? FLIGHTS : [];
+  const ST = bkMode === "all" || bkMode === "stays" ? STAYS : [];
+  const TR = TRANSFERS.filter(x => bkMode === "all" || (bkMode === "tickets" ? isTicket(x) : bkMode === "transport" && !isTicket(x)));
+  const segBtn = (m, label) => `<button type="button" style="flex:1" data-bk="${m}" aria-pressed="${bkMode===m}">${label}</button>`;
   v.innerHTML = `<div class="sechead"><h2>Bookings</h2><span class="small muted">Tap a code to copy it</span></div>
-  ${FLIGHTS.length ? `<h3 style="text-transform:uppercase;letter-spacing:.05em">Flights & trains</h3>` : ""}
-  ${FLIGHTS.map(f => `<div class="card bk">
+  <div class="seg" role="group" aria-label="Filter" style="margin-bottom:10px;display:flex">${segBtn("all","All")}${segBtn("stays","Stays")}${segBtn("transport","Transport")}${segBtn("tickets","Tickets")}</div>
+  ${FL.length ? `<h3 style="text-transform:uppercase;letter-spacing:.05em">Flights & trains</h3>` : ""}
+  ${FL.map(f => `<div class="card bk">
      <div class="head"><span class="eyebrow muted">${esc(f.date)}</span>${f.status ? `<span class="chip ${esc(f.status[1]||"")}">${esc(f.status[0])}</span>` : ""}</div>
      <div class="flight"><div><div class="ap">${esc(f.from)}</div><div class="tm">${esc(f.dep||"")}</div></div><div class="mid">${esc(f.dur||"")}</div><div class="r"><div class="ap">${esc(f.to)}</div><div class="tm">${esc(f.arr||"")}</div></div></div>
      <div class="small muted">${esc(f.carrier||"")}</div>
@@ -331,8 +338,8 @@ function renderBuchungen(){
      ${f.info ? `<div class="small">${esc(f.info)}</div>` : ""}
      ${f.slot ? slotBox(f.slot, "Confirmation with flight number, booking code and baggage", f.slotBy, f.doc) : `<details class="more"><summary>Notes</summary>${noteBox("bk-"+f.id, "e.g. seats, baggage …")}</details>`}
    </div>`).join("")}
-  ${STAYS.length ? `<h3 style="text-transform:uppercase;letter-spacing:.05em;margin-top:6px">Accommodation</h3>` : ""}
-  ${STAYS.map(s => `<div class="card bk">
+  ${ST.length ? `<h3 style="text-transform:uppercase;letter-spacing:.05em;margin-top:6px">Accommodation</h3>` : ""}
+  ${ST.map(s => `<div class="card bk">
      <div class="head"><span class="eyebrow muted">${esc(s.when)}</span>${s.status ? `<span class="chip ${esc(s.status[1]||"")}">${esc(s.status[0])}</span>` : ""}</div>
      <h3 style="margin:0">${esc(s.name)} ${s.place ? `<span class="muted small">· ${esc(s.place)}</span>` : ""}</h3>
      ${s.addr ? `<div>${esc(s.addr)} · <a href="${mapsUrl(s.map || s.addr)}" target="_blank" rel="noopener">📍&nbsp;Map</a></div>` : s.map ? `<div>${mapLink(s.map)}</div>` : ""}
@@ -342,7 +349,8 @@ function renderBuchungen(){
      ${s.info ? `<div class="small" style="margin-top:4px">${esc(s.info)}</div>` : ""}
      ${s.slot ? slotBox(s.slot, "Booking confirmation with address, check-in/out and booking number", s.slotBy, s.doc) : `<details class="more"><summary>Notes</summary>${noteBox("bk-"+s.id,"e.g. door code, booking number …")}</details>`}
    </div>`).join("")}
-  ${TRANSFERS.map((x,i) => `<div class="card bk">
+  ${TR.length && bkMode === "tickets" ? `<h3 style="text-transform:uppercase;letter-spacing:.05em">Tickets</h3>` : TR.length && bkMode === "transport" ? `<h3 style="text-transform:uppercase;letter-spacing:.05em;margin-top:6px">Transfers & car</h3>` : ""}
+  ${TR.map((x,i) => `<div class="card bk">
      <div class="head"><span class="eyebrow muted">${esc(x.when||"")}</span>${x.status ? `<span class="chip ${esc(x.status[1]||"")}">${esc(x.status[0])}</span>` : ""}</div>
      <h3 style="margin:0">${esc(x.title)}</h3>
      ${(x.kv||[]).length ? `<dl class="kv">${x.kv.map(([k,val]) => `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`).join("")}</dl>` : ""}
@@ -351,6 +359,7 @@ function renderBuchungen(){
   </div>`).join("")}
   ${!FLIGHTS.length && !STAYS.length && !TRANSFERS.length ? '<p class="muted">No bookings yet.</p>' : ""}`;
   bindNotes(v); bindUploads(v); bindCopy(v);
+  v.querySelector(".seg").addEventListener("click", e => { const b = e.target.closest("button[data-bk]"); if(!b) return; bkMode = b.dataset.bk; renderBuchungen(); });
 }
 
 /* ============ ORTE ============ */
