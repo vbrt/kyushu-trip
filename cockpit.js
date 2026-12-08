@@ -349,8 +349,53 @@ function renderBuchungen(){
      ${(x.copy||[]).map(([k,val]) => `<div><span class="code">${esc(k)}: ${esc(val)} ${copyBtn(val)}</span></div>`).join("")}
      ${x.slot ? slotBox(x.slot, "Confirmation", x.slotBy, x.doc) : `<details class="more"><summary>Notes</summary>${noteBox("bk-x"+(x.id||i),"Notes …")}</details>`}
   </div>`).join("")}
-  ${!FLIGHTS.length && !STAYS.length && !TRANSFERS.length ? '<p class="muted">No bookings yet.</p>' : ""}`;
+  ${!FLIGHTS.length && !STAYS.length && !TRANSFERS.length ? '<p class="muted">No bookings yet.</p>' : ""}
+  ${canPlanEdit() ? `<div class="small muted" style="margin:14px 0 4px;text-align:center"><button type="button" class="edbtn" id="zipAll">⬇ Download everything (ZIP)</button><div id="zipMsg"></div></div>` : ""}`;
   bindNotes(v); bindUploads(v); bindCopy(v);
+  const z = $("#zipAll"); if(z) z.addEventListener("click", () => exportZip(z));
+}
+
+/* Backup: all cockpit data plus every uploaded file in one ZIP (stored, no compression) */
+const CRC_T = (() => { const t = new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n]=c>>>0; } return t; })();
+function crc32(b){ let c = 0xFFFFFFFF; for(let i=0;i<b.length;i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files){
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for(const f of files){
+    const name = enc.encode(f.name), data = f.data, crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true); h.setUint16(4,20,true); h.setUint16(6,0x0800,true); h.setUint16(8,0,true);
+    h.setUint32(14,crc,true); h.setUint32(18,data.length,true); h.setUint32(22,data.length,true); h.setUint16(26,name.length,true);
+    parts.push(h.buffer, name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true); c.setUint16(4,20,true); c.setUint16(6,20,true); c.setUint16(8,0x0800,true);
+    c.setUint32(16,crc,true); c.setUint32(20,data.length,true); c.setUint32(24,data.length,true); c.setUint16(28,name.length,true); c.setUint32(42,off,true);
+    central.push(c.buffer, name);
+    off += 30 + name.length + data.length;
+  }
+  const csize = central.reduce((a,x) => a + x.byteLength, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true); e.setUint16(8,files.length,true); e.setUint16(10,files.length,true); e.setUint32(12,csize,true); e.setUint32(16,off,true);
+  return new Blob([...parts, ...central, e.buffer], { type: "application/zip" });
+}
+async function exportZip(btn){
+  const msg = $("#zipMsg"); btn.disabled = true;
+  try{
+    const { data, error } = await SBC.from("cockpit_items").select("coll,id,data").limit(5000);
+    if(error) throw error;
+    const files = [{ name: "data.json", data: new TextEncoder().encode(JSON.stringify(data, null, 1)) }];
+    const ups = (data||[]).filter(r => r.coll === "uploads").flatMap(r => (r.data.files||[]).map(f => ({ slot: r.id, ...f })));
+    let n = 0, failed = 0;
+    for(const f of ups){
+      msg.textContent = `Loading files ${++n} / ${ups.length} …`;
+      try{ const { data: blob, error: e } = await SBC.storage.from("private").download(f.id); if(e) throw e;
+        files.push({ name: `uploads/${f.slot}/${(f.id.split("/").pop()||f.name).replace(/[^\w.\-]+/g,"_")}`, data: new Uint8Array(await blob.arrayBuffer()) });
+      }catch(e){ console.warn(e); failed++; }
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(makeZip(files));
+    a.download = `kyushu-trip-${new Date().toISOString().slice(0,10)}.zip`; document.body.appendChild(a); a.click(); a.remove();
+    msg.textContent = failed ? `Done, but ${failed} file(s) could not be loaded.` : "Done.";
+  }catch(e){ console.warn(e); msg.textContent = "Download failed: " + (e.message || e); }
+  btn.disabled = false;
 }
 
 /* ============ ORTE ============ */
